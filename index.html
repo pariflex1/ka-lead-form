@@ -1070,6 +1070,16 @@ label:focus-visible {
 @keyframes faRipple{to{transform:scale(1);opacity:0}}
 .pv-host{position:absolute;inset:0;overflow:hidden;background:#fff}
 .card .pv-host{left:50%;right:auto;width:var(--pw,240px);transform:translateX(-50%)}
+.tap-hint{position:absolute;z-index:3;left:50%;bottom:18px;translate:-50% 0;pointer-events:none;opacity:var(--lo,1)}
+.tap-dot{position:relative;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;color:#fff;background:rgba(0,0,0,.34);border:1.5px solid rgba(255,255,255,.85);box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.tap-dot svg{width:24px;height:24px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35));animation:faTapIcon 2s ease-in-out infinite}
+.tap-dot i{position:absolute;inset:-1.5px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(0,0,0,.14);animation:faTapRing 2s ease-out infinite}
+.tap-dot i+i{animation-delay:1s}
+.home.learned .tap-hint{display:none}
+.home.away .tap-hint{opacity:0!important}
+@keyframes faTapRing{0%{transform:scale(1);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+@keyframes faTapIcon{0%,60%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(3px) scale(.9)}}
+@media(prefers-reduced-motion:reduce){.tap-dot i,.tap-dot svg{animation:none}}
 .fa-empty{display:none;text-align:center;color:var(--tx2);padding:0 20px;margin:auto 0;font-size:calc(16px * var(--ts))}
 .fa-empty.on{display:block}
 .fa-fab{position:fixed;z-index:6;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translate(-50%,0);display:flex;gap:6px;padding:12px 14px;border-radius:30px;background:#0a0a0a;box-shadow:0 8px 24px rgba(0,0,0,.32);transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .35s ease;animation:faRise .8s .35s cubic-bezier(.2,.8,.2,1) backwards}
@@ -2008,13 +2018,14 @@ label:focus-visible {
         safe(function () {
                 var video=document.querySelector('#p8 video'), toggle=document.getElementById('vidToggle');
                 var evs=['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointerup', 'wheel', 'scroll', 'click', 'keydown'];
-                var done=false, userPaused=false, stopping=false, lastTry=0;
+                var done=false, userPaused=false, stopping=false, lastTry=0, started=false;
 
                 function cleanup() {
                     done=true;
                 }
 
                 hooks.kick=function () {
+                    started=true;
                     if (userPaused) return;
                     done=false; lastTry=0; tryWithSound();
                 };
@@ -2028,7 +2039,7 @@ label:focus-visible {
 
                 /* try to play WITH sound; if the browser refuses, keep playing muted and try again on the next touch / scroll / tap */
                 function tryWithSound() {
-                    if (userPaused) return;
+                    if (userPaused || !started) return;
                     video.muted=false;
                     var pr=video.play();
                     var fallback=function () {
@@ -2068,7 +2079,7 @@ label:focus-visible {
                 toggle.addEventListener('click', function (e) {
                         e.stopPropagation();
                         if (video.paused) {
-                            userPaused=false;
+                            started=true; userPaused=false;
                             video.muted=false;
                             quiet(video.play());
                         } else {
@@ -2127,6 +2138,9 @@ label:focus-visible {
                         var lab=document.createElement('div'); lab.className='clab'; lab.innerHTML='<span>' + names[i] + '</span>';
                         card._lab=lab; stage.appendChild(lab);
                         card.appendChild(host);
+                        var hint=document.createElement('span'); hint.className='tap-hint'; hint.setAttribute('aria-hidden', 'true');
+                        hint.innerHTML='<span class="tap-dot"><i></i><i></i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 14a8 8 0 0 1-8 8"/><path d="M18 11v-1a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1"/><path d="M10 9.5V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v10"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></span>';
+                        card.appendChild(hint);
                         card.addEventListener('click', function () {
                                 var N=vis.length, k=vis.indexOf(card), d=k - track.scrollLeft / STEP;
                                 if (loopOn) {
@@ -2230,6 +2244,7 @@ label:focus-visible {
                     }
 
                     card.classList.add('sel'); home.classList.add('away');
+                    home.classList.add('learned');
                     app.classList.add('live', 'opening');
                     radios[i].dispatchEvent(new Event('change', {bubbles:true}));
                     if (hooks.kick) hooks.kick();
@@ -2351,7 +2366,8 @@ label:focus-visible {
 
                         c.style.width=w + 'px'; c.style.translate=x + 'px 0';
                         c._lab.style.width=w + 'px'; c._lab.style.translate=x + 'px 0';
-                        c._lab.style.setProperty('--lo', Math.max(0, Math.min(1, (w - m.L * 0.55) / (m.L * 0.3))).toFixed(2));
+                        var lo=Math.max(0, Math.min(1, (w - m.L * 0.55) / (m.L * 0.3))).toFixed(2);
+                        c._lab.style.setProperty('--lo', lo); c.style.setProperty('--lo', lo);
                         x+=w + m.GAP * Math.min(1, w / m.S);
                     }
                 }
