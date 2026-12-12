@@ -88,6 +88,7 @@ body{background:var(--bg);color:var(--tx);font-family:"Google Sans",Roboto,"Noto
 .live.has .orb{width:100px;height:100px}
 .live.has #cap{max-height:100px;font-size:16px}
 .orb{width:180px;height:180px;border-radius:50%;cursor:pointer;background:radial-gradient(circle at 35% 30%,#fff7,transparent 40%),conic-gradient(from 0deg,var(--d),var(--a),var(--b),var(--c),var(--d));box-shadow:0 0 80px 20px rgba(130,100,255,.45);animation:breathe 2.6s ease-in-out infinite,hue 8s linear infinite}
+.live.think .orb{animation:breathe 1.1s ease-in-out infinite,hue 2.5s linear infinite}
 .live.talk .orb{animation:breathe .8s ease-in-out infinite,hue 4s linear infinite}
 @keyframes breathe{50%{transform:scale(1.14)}}
 @keyframes hue{to{filter:hue-rotate(360deg)}}
@@ -100,6 +101,7 @@ body{background:var(--bg);color:var(--tx);font-family:"Google Sans",Roboto,"Noto
 .lc button.end{background:#e5484d}
 .lc button.off{background:#fff;color:#111}
 #llang{font-size:15px;font-weight:600}
+.lc button.on{background:#19b7a6}
 .lc svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -145,6 +147,7 @@ body{background:var(--bg);color:var(--tx);font-family:"Google Sans",Roboto,"Noto
 <div id="lgal"></div>
 <div class="lw"><div id="st"></div><div id="lu"></div><div id="cap"></div></div>
 <div class="lc">
+<button id="lhp" aria-label="Headphone mode">🎧</button>
 <button id="llang" aria-label="Language">हिं</button>
 <button id="lmute" aria-label="Mute"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
 <button class="end" id="lend" aria-label="End"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -232,42 +235,143 @@ $("#spd").onclick=()=>{speed=speed===1?1.2:speed===1.2?.8:1;$("#spd").textConten
 $("#tool").onclick=()=>$("#menu").classList.toggle("on");
 document.addEventListener("click",e=>{if(!e.target.closest("#menu,#tool"))$("#menu").classList.remove("on")});
 $("#main").addEventListener("click",e=>{const c=e.target.closest(".sug .chip");if(c)ask(c.dataset.t,c.dataset.k)});
-$("#plus").onclick=()=>{gen++;busy=false;asked.clear();$("#bar").classList.remove("glow");$("#inp").value="";try{speechSynthesis.cancel()}catch(e){}document.querySelectorAll(".msg").forEach(m=>m.remove());intro(true);$("#main").scrollTo({top:0})};
+$("#plus").onclick=()=>{gen++;busy=false;asked.clear();hist=[];$("#bar").classList.remove("glow");$("#inp").value="";try{speechSynthesis.cancel()}catch(e){}document.querySelectorAll(".msg").forEach(m=>m.remove());intro(true);$("#main").scrollTo({top:0})};
 
 /* Live voice */
 const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
-const LS={li:["सुन रही हूँ…","Sun rahi hoon…","Listening…"],sp:["बोल रही हूँ…","Bol rahi hoon…","Speaking…"],ns:["इस ब्राउज़र में वॉइस सपोर्ट नहीं है। कृपया टाइप करें।","Is browser mein voice support nahi hai. Kripya type karein.","Voice isn't supported in this browser. Please type instead."],blk:["माइक की अनुमति दें, फिर गोले को दबाएँ।","Mic ki permission dein, phir orb dabayein.","Allow the microphone, then tap the orb."],mu:["म्यूट","Muted","Muted"],tap:["बोलने के लिए गोले को दबाएँ।","Bolne ke liye orb dabayein.","Tap the orb to talk."]};
+const LS={hpon:["हेडफ़ोन मोड: आप बीच में टोक सकते हैं","Headphone mode: you can interrupt me","Headphone mode: you can interrupt me"],hpoff:["स्पीकर मोड: टोकने के लिए साफ़ बोलें","Speaker mode: speak clearly to interrupt me","Speaker mode: speak clearly to interrupt me"],dots:["•••","•••","•••"],li:["सुन रही हूँ…","Sun rahi hoon…","Listening…"],sp:["बोल रही हूँ…","Bol rahi hoon…","Speaking…"],ns:["इस ब्राउज़र में वॉइस सपोर्ट नहीं है। कृपया टाइप करें।","Is browser mein voice support nahi hai. Kripya type karein.","Voice isn't supported in this browser. Please type instead."],blk:["माइक की अनुमति दें, फिर गोले को दबाएँ।","Mic ki permission dein, phir orb dabayein.","Allow the microphone, then tap the orb."],mu:["म्यूट","Muted","Muted"],tap:["बोलने के लिए गोले को दबाएँ।","Bolne ke liye orb dabayein.","Tap the orb to talk."]};
 const st=k=>$("#st").textContent=LS[k][li()];
 let live=false,muted=false,errs=0,rec=null,recOn=false,speaking=false,curText="",sayId=0,wl=null;
+let hp=false,quietUntil=0,lastEnd=0,recent=[];
+let SMP=null,ctl=null,hist=[],voices=[],sq=[],sqBusy=false,streaming=false,spk=0,shown="",fT=null,silT=null,pend=[],pt=null;
+/* ===== AI backend (OpenRouter via your secure proxy) =====
+   Paste your Cloudflare Worker URL below. Leave it empty to use the built-in keyword answers only.
+   NEVER put the OpenRouter API key in this file. */
+const PROXY_URL="";
+async function proxySMP(input,o){let text="";
+ try{
+  const res=await fetch(PROXY_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:input,lang:o.lang}),signal:o.signal});
+  if(!res.ok||!res.body)throw {code:"upstream_error",message:"HTTP "+res.status};
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf="";
+  for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const lines=buf.split("\n");buf=lines.pop();
+   for(const ln of lines){const s=ln.trim();if(!s.startsWith("data:"))continue;const d=s.slice(5).trim();if(!d||d==="[DONE]")continue;
+    try{const j=JSON.parse(d),c=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(c){text+=c;o.onText&&o.onText({text,delta:c})}}catch(e){}}}
+  return {text};
+ }catch(e){if(e&&e.name==="AbortError")throw {code:"cancelled",message:"aborted",text};throw {code:(e&&e.code)||"upstream_error",message:String(e&&e.message||e),text}}}
+SMP=PROXY_URL?proxySMP:null;
+function loadVoices(){try{voices=speechSynthesis.getVoices()||[]}catch(e){}}
+if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+function pickVoice(lang){const b=lang.slice(0,2).toLowerCase(),c=voices.filter(v=>v.lang.toLowerCase().replace("_","-").startsWith(b));if(!c.length)return null;const sc=v=>(/neural|natural|online/i.test(v.name)?4:0)+(/google/i.test(v.name)?3:0)+(/female|swara|heera|veena|kalpana|lekha|neerja|priya|aditi|raveena|zira|samantha/i.test(v.name)?2:0)+(v.lang.toLowerCase().replace("_","-")===lang.toLowerCase()?1:0);return c.sort((x,y)=>sc(y)-sc(x))[0]}
 async function keepAwake(on){try{if(on&&"wakeLock" in navigator){wl=await navigator.wakeLock.request("screen")}else if(wl){await wl.release();wl=null}}catch(e){}}
 const norm=s=>(s||"").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(Boolean);
-function isEcho(q){if(!speaking)return false;const w=norm(q);if(w.length<3)return false;const a=norm(curText),aj=" "+a.join(" ")+" ";if(aj.includes(" "+w.join(" ")+" "))return true;const s=new Set(a);return w.length>=4&&w.filter(x=>s.has(x)).length/w.length>=.75}
-function stopSpeech(){try{speechSynthesis.cancel()}catch(e){}}
-function speak(t,cb){let done=false;const fin=()=>{if(!done){done=true;cb&&cb()}};
- try{if(!window.speechSynthesis)throw 0;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[\p{Extended_Pictographic}\uFE0F]/gu,""));u.lang=UI[L].sr;u.rate=speed;u.onend=fin;u.onerror=fin;speechSynthesis.speak(u);setTimeout(fin,Math.max(5000,t.length*130/speed))}catch(e){setTimeout(fin,1800)}}
-function liveSay(t){const id=++sayId;speaking=true;curText=t;$("#live").classList.add("talk");st("sp");speak(t,()=>{if(id!==sayId)return;speaking=false;$("#live").classList.remove("talk");st("li");listen()});listen()}
-function interrupt(){stopSpeech();sayId++;speaking=false;$("#live").classList.remove("talk")}
-function liveMedia(k){const m=(MAPK[k]||[]).map(x=>x==="o"?mapOffice():mapCard()).join("")+gal(k);$("#lgal").innerHTML=m;$("#live").classList.toggle("has",!!m)}
-function handle(q){const k=intent(q),t=text(k);$("#lu").textContent=q;$("#cap").textContent=t;liveMedia(k);addAnswer(q,k);liveSay(t)}
+function isEcho(q){const w=norm(q);if(w.length<3)return false;const src=speaking?[curText]:(Date.now()-lastEnd<4500?[curText,...recent]:[]);for(const s of src){if(!s)continue;const a=norm(s),aj=" "+a.join(" ")+" ";if(aj.includes(" "+w.join(" ")+" "))return true;const st=new Set(a);if(w.length>=4&&w.filter(x=>st.has(x)).length/w.length>=.7)return true}return false}
+const EM=/[\p{Extended_Pictographic}\uFE0F]/gu;
+const clean=t=>(t||"").replace(/\[\[[^\]]*(\]\]|$)/g,"").replace(/\[$/,"").replace(/[*#`_]+/g,"").replace(EM,"").trim();
+const FILL={hi:["जी।","हाँ जी।","ठीक है।"],en:["Sure.","Okay.","Right."]};
+const isDev=t=>/[\u0900-\u097F]/.test(t);
+function qSpeak(t){let s=(t||"").replace(EM,"").trim();if(!s)return;s=s.replace(/₹\s?/g,isDev(s)?"":"Rs ");sq.push(s);if(useCloudTTS())getBuf(s).catch(()=>{});pumpAny()}
+function pump(){if(sqBusy||!sq.length||!live)return;if(!window.speechSynthesis){sq=[];onSpeechIdle();return}
+ const s=sq.shift(),id=sayId,lang=isDev(s)?"hi-IN":"en-IN";sqBusy=true;speaking=true;if(!hp)stopRec();$("#live").classList.remove("think");$("#live").classList.add("talk");st("sp");
+ const u=new SpeechSynthesisUtterance(s);u.lang=lang;const v=pickVoice(lang);if(v)u.voice=v;u.rate=Math.min(1.4,speed*1.03);u.pitch=1.05;
+ let done=false;const fin=()=>{if(done||id!==sayId)return;done=true;sqBusy=false;if(sq.length)pump();else onSpeechIdle()};
+ u.onend=fin;u.onerror=fin;setTimeout(fin,Math.max(4000,s.length*150/speed));
+ try{speechSynthesis.speak(u)}catch(e){fin()}}
+function stopRec(){clearTimeout(silT);clearTimeout(pt);pend=[];try{rec&&rec.abort()}catch(e){}}
+function onSpeechIdle(){if(streaming)return;speaking=false;lastEnd=Date.now();if(curText){recent.push(curText);if(recent.length>2)recent.shift()}$("#live").classList.remove("talk","think");st("li");quietUntil=Date.now()+(hp?150:800);setTimeout(listen,hp?170:820)}
+function resetSpeech(){sayId++;sq=[];sqBusy=false;try{speechSynthesis.cancel()}catch(e){}try{aSrc&&aSrc.stop()}catch(e){}aSrc=null;audioPlaying=false;pf.clear();try{outGain&&(outGain.gain.cancelScheduledValues(0),outGain.gain.value=1)}catch(e){}}
+function interrupt(){if(streaming&&curText)hist.push({role:"assistant",content:curText+" [interrupted by user]"});resetSpeech();streaming=false;clearTimeout(fT);try{ctl&&ctl.abort()}catch(e){}speaking=false;$("#live").classList.remove("talk","think")}
+function say(t){resetSpeech();streaming=false;curText=t;$("#cap").textContent=t;t.split(/(?<=[.!?।])\s+/).forEach(qSpeak)}
+function liveMedia(k){const m=k&&k!=="none"?(MAPK[k]||[]).map(x=>x==="o"?mapOffice():mapCard()).join("")+(PIC[k]?gal(k):""):"";$("#lgal").innerHTML=m;$("#live").classList.toggle("has",!!m)}
+function addTurn(q,a,k){asked.add(k);document.querySelectorAll(".sug").forEach(x=>x.remove());intro(false);add("u",q.replace(/</g,"&lt;"));const t=add("g",'<div style="margin-bottom:6px">'+sp+'</div><span></span>');t.querySelector("span").textContent=a;const ok=k&&k!=="none";t.insertAdjacentHTML("beforeend",(ok?(MAPK[k]||[]).map(x=>x==="o"?mapOffice():mapCard()).join("")+(PIC[k]?gal(k):""):"")+sugHTML());t.scrollIntoView({block:"end"})}
+function buildInput(){let t=hist.slice(-10).map(x=>({role:x.role,content:x.content}));while(t.length&&t[0].role!=="user")t=t.slice(1);return t}
+function feed(raw,id,final){
+ const mm=raw.match(/\[\[show:([a-z]+)\]\]/i);if(mm&&!shown){const k=mm[1].toLowerCase();shown=(PIC[k]||MAPK[k])?k:"none";liveMedia(shown)}
+ const t=clean(raw);if(!t)return;curText=t;$("#cap").textContent=t;$("#live").classList.remove("think");
+ const re=/((?:[^.!?।]|[.!?।](?!\s|$))*[.!?।]+)(\s+|$)/y,rest=t.slice(spk);let m,used=0;
+ while((m=re.exec(rest))){if(!m[2]&&!final)break;used+=m[0].length;qSpeak(m[1]);if(!m[0].length)break}
+ spk+=used;if(final&&spk<t.length){const tail=t.slice(spk).trim();if(tail)qSpeak(tail);spk=t.length}}
+async function aiTurn(q,id){
+ $("#lu").textContent=q;$("#cap").textContent="";$("#lgal").innerHTML="";$("#live").classList.remove("has");$("#live").classList.add("think");st("dots");
+ if(hist.length&&hist[hist.length-1].role==="user")hist[hist.length-1].content+=" / "+q;else hist.push({role:"user",content:q});
+ if(hist.length>14)hist=hist.slice(-14);
+ ctl=new AbortController();streaming=true;spk=0;shown="";curText="";let full="";
+ fT=setTimeout(()=>{if(id===sayId&&!full)qSpeak(FILL[L][Math.floor(Math.random()*3)])},1300);
+ try{
+  const r=await SMP(buildInput(),{lang:L,signal:ctl.signal,onText:({text})=>{if(id!==sayId)return;full=text;feed(text,id,false)}});
+  if(id!==sayId)return;
+  clearTimeout(fT);full=r.text;feed(full,id,true);const a=clean(full);hist.push({role:"assistant",content:a||"..."});addTurn(q,a,shown||"none");
+  streaming=false;if(!sqBusy&&!sq.length)onSpeechIdle()
+ }catch(e){
+  if(id!==sayId)return;clearTimeout(fT);streaming=false;if(e&&e.code==="cancelled")return;
+  const part=clean((e&&e.text)||full);
+  if(part){hist.push({role:"assistant",content:part});addTurn(q,part,shown||"none");if(!sqBusy&&!sq.length)onSpeechIdle();return}
+  if(e&&["not_granted","sampling_disabled","capability_disabled","not_declared","capability_removed"].includes(e.code))SMP=null;
+  hist.pop();legacy(q)}}
+function legacy(q){const k=intent(q),t=text(k);$("#lu").textContent=q;liveMedia(k);addAnswer(q,k);say(t)}
+function handle(q){interrupt();const id=sayId;if(SMP)aiTurn(q,id);else legacy(q)}
 function bestAlt(a){for(const t of a)if(intent(t)!=="none")return t;return a[0]}
-let pend=[],pt=null;
-function queueFinal(alts){pend.push(alts);clearTimeout(pt);pt=setTimeout(flush,450)}
-function flush(){const s=pend;pend=[];if(!s.length||!live)return;const q=s.length===1?bestAlt(s[0]):s.map(a=>a[0]).join(" ");errs=0;if(speaking)interrupt();handle(q)}
-function listen(){if(!live||muted||recOn)return;
+function queueFinal(alts){pend.push(alts);clearTimeout(pt);pt=setTimeout(flush,250)}
+function flush(){const s=pend;pend=[];if(!s.length||!live)return;const q=s.length===1?bestAlt(s[0]):s.map(a=>a[0]).join(" ");errs=0;handle(q)}
+function listen(){if(useCloudSTT())return;if(!live||muted||recOn||(speaking&&!hp)||Date.now()<quietUntil)return;
  if(!SRC){st("ns");return}
  try{rec=new SRC();rec.lang=UI[L].sr;rec.continuous=false;rec.interimResults=true;rec.maxAlternatives=5;
- rec.onstart=()=>{recOn=true;if(!speaking)st("li")};
- rec.onresult=e=>{let it="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){const a=Array.from(r).map(x=>x.transcript.trim()).filter(Boolean);if(a.length&&!isEcho(a[0]))queueFinal(a)}else it+=r[0].transcript}if(it&&!speaking)$("#lu").textContent=it};
+ rec.onstart=()=>{recOn=true;if(!speaking&&!streaming)st("li")};
+ rec.onresult=e=>{if(speaking&&!hp)return;let it="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){clearTimeout(silT);const a=Array.from(r).map(x=>x.transcript.trim()).filter(Boolean);if(a.length&&!isEcho(a[0]))queueFinal(a)}else it+=r[0].transcript}
+  if(it){if(!speaking&&!streaming)$("#lu").textContent=it;clearTimeout(silT);silT=setTimeout(()=>{try{rec.stop()}catch(e){}},850)}};
  rec.onerror=e=>{if(e.error!=="no-speech"&&e.error!=="aborted")errs++;if(e.error==="not-allowed"||e.error==="service-not-allowed"){muted=true;st("blk")}};
- rec.onend=()=>{recOn=false;if(!live||muted)return;if(errs<5)setTimeout(listen,80);else st("tap")};
+ rec.onend=()=>{recOn=false;if(!live||muted)return;if(errs<5)setTimeout(listen,Math.max(80,quietUntil-Date.now()+20));else st("tap")};
  rec.start()}catch(e){recOn=false}}
-function startLive(){$("#llang").textContent=L==="hi"?"हिं":"EN";keepAwake(true);live=true;muted=false;errs=0;$("#lu").textContent="";$("#live").classList.add("on");$("#lmute").classList.remove("off");const g=A.hello[li()];$("#cap").textContent=g;liveMedia("hello");liveSay(g)}
-function endLive(){keepAwake(false);live=false;interrupt();try{rec&&rec.abort()}catch(e){}$("#live").classList.remove("on","talk")}
+/* ===== Cloud voice: mic with echo cancellation + voice detection, speech-to-text / text-to-speech via the Worker (OpenRouter) ===== */
+let cloudSTT=true,cloudTTS=true,mic=null,ac=null,proc=null,aSrc=null,outGain=null,audioPlaying=false,sttFail=0,ttsFail=0;const pf=new Map();
+const vad={floor:.01,speech:false,start:0,last:0,chunks:[],pre:[],run:0,duck:false,pm:2.4,hold:0};
+const useCloudSTT=()=>!!PROXY_URL&&cloudSTT&&!!mic;
+const useCloudTTS=()=>!!PROXY_URL&&cloudTTS&&!!ac;
+const base=()=>PROXY_URL.replace(/\/+$/,"");
+function initAudio(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();outGain=ac.createGain();outGain.connect(ac.destination)}catch(e){ac=null;outGain=null}}if(ac&&ac.state==="suspended")ac.resume()}
+function duck(on){if(!outGain)return;try{outGain.gain.cancelScheduledValues(ac.currentTime);outGain.gain.setTargetAtTime(on?.1:1,ac.currentTime,.04)}catch(e){}}
+async function micStart(){if(mic)return true;if(!ac)return false;
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}catch(e){mic=null;return false}
+ const src=ac.createMediaStreamSource(mic);proc=ac.createScriptProcessor(2048,1,1);proc.onaudioprocess=onFrame;src.connect(proc);proc.connect(ac.destination);return true}
+function micStop(){try{proc&&(proc.onaudioprocess=null,proc.disconnect())}catch(e){}try{mic&&mic.getTracks().forEach(t=>t.stop())}catch(e){}mic=null;proc=null;vad.speech=false;vad.chunks=[];vad.pre=[];vad.run=0}
+function onFrame(e){if(!live||muted){vad.speech=false;vad.run=0;return}
+ const x=e.inputBuffer.getChannelData(0);let s=0;for(let i=0;i<x.length;i++)s+=x[i]*x[i];const rms=Math.sqrt(s/x.length),now=performance.now();
+ const play=audioPlaying||speaking;
+ const thr=Math.max(.015,vad.floor*3)*(play?vad.pm:1);let voiced=rms>thr;if(voiced&&play&&now<vad.hold)voiced=false;
+ if(!vad.speech&&!voiced&&!play)vad.floor=Math.min(.05,vad.floor*.98+rms*.02);
+ if(!vad.speech){vad.pre.push(new Float32Array(x));if(vad.pre.length>8)vad.pre.shift();
+  if(voiced){if(++vad.run>=(play?5:3)){vad.speech=true;vad.chunks=vad.pre.slice();vad.start=vad.last=now;vad.run=0;vad.duck=play;if(play)duck(true);st("li")}}else vad.run=0}
+ else{vad.chunks.push(new Float32Array(x));if(voiced)vad.last=now;if(now-vad.last>900||now-vad.start>15000)endUtt()}}
+function encodeWav(chunks,inRate,outRate){const n=chunks.reduce((a,c)=>a+c.length,0),all=new Float32Array(n);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
+ const ratio=inRate/outRate,m=Math.floor(n/ratio),buf=new ArrayBuffer(44+m*2),dv=new DataView(buf),w=(p,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(p+i,s.charCodeAt(i))};
+ w(0,"RIFF");dv.setUint32(4,36+m*2,true);w(8,"WAVE");w(12,"fmt ");dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,outRate,true);dv.setUint32(28,outRate*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);w(36,"data");dv.setUint32(40,m*2,true);
+ for(let i=0;i<m;i++){const a=Math.floor(i*ratio),b=Math.min(n,Math.max(a+1,Math.floor((i+1)*ratio)));let sum=0;for(let j=a;j<b;j++)sum+=all[j];dv.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,sum/(b-a)))*32767),true)}
+ return buf}
+function b64(buf){const u=new Uint8Array(buf);let s="";for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+function endUtt(){vad.speech=false;const ch=vad.chunks,du=vad.duck;vad.chunks=[];vad.duck=false;
+ if(!ac||ch.length*2048/ac.sampleRate<.35){if(du)duck(false);return}
+ const wav=encodeWav(ch,ac.sampleRate,16000);if(!speaking&&!streaming)st("dots");
+ const back=()=>{if(du){duck(false);vad.pm=Math.min(4,vad.pm*1.25);vad.hold=performance.now()+1200}};
+ fetch(base()+"/stt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({audio:b64(wav)})})
+ .then(r=>{if(!r.ok)throw new Error("stt "+r.status);return r.json()})
+ .then(j=>{sttFail=0;const t=(j.text||"").trim();if(t.length<2||isEcho(t)){back();if(!speaking&&!streaming)st("li");return}$("#lu").textContent=t;queueFinal([t])})
+ .catch(()=>{if(du)duck(false);if(++sttFail>=2){cloudSTT=false;micStop();listen()}if(!speaking&&!streaming)st("li")})}
+async function ttsFetch(text){const r=await fetch(base()+"/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});if(!r.ok)throw new Error("tts "+r.status);const ab=await r.arrayBuffer();return await new Promise((ok,no)=>ac.decodeAudioData(ab,ok,no))}
+const getBuf=s=>{if(!pf.has(s))pf.set(s,ttsFetch(s));return pf.get(s)};
+function pumpCloud(){if(sqBusy||!sq.length||!live)return;const s=sq.shift(),id=sayId;sqBusy=true;speaking=true;$("#live").classList.remove("think");$("#live").classList.add("talk");st("sp");
+ getBuf(s).then(buf=>{if(id!==sayId)return;ttsFail=0;if(ac.state==="suspended")ac.resume();const src=ac.createBufferSource();src.buffer=buf;src.connect(outGain||ac.destination);aSrc=src;audioPlaying=true;
+  src.onended=()=>{if(aSrc===src){aSrc=null;audioPlaying=false}if(id!==sayId)return;sqBusy=false;if(sq.length)pumpCloud();else onSpeechIdle()};src.start();if(sq[0])getBuf(sq[0]).catch(()=>{})})
+ .catch(()=>{if(id!==sayId)return;if(++ttsFail>=2)cloudTTS=false;sqBusy=false;pf.delete(s);sq.unshift(s);pumpAny()})}
+const pumpAny=()=>useCloudTTS()?pumpCloud():pump();
+async function startLive(){initAudio();$("#llang").textContent=L==="hi"?"हिं":"EN";keepAwake(true);live=true;muted=false;errs=0;hist=[];recent=[];quietUntil=0;sttFail=0;ttsFail=0;vad.pm=hp?1.6:2.4;vad.hold=0;$("#lu").textContent="";$("#live").classList.add("on");$("#lmute").classList.remove("off");
+ if(PROXY_URL&&cloudSTT){const ok=await micStart();if(!ok)cloudSTT=false}
+ const g=A.hello[li()];liveMedia("hello");say(g);listen()}
+function endLive(){keepAwake(false);live=false;interrupt();try{rec&&rec.abort()}catch(e){}micStop();$("#live").classList.remove("on","talk","think")}
 document.addEventListener("visibilitychange",()=>{if(live&&document.visibilityState==="visible"){keepAwake(true);listen()}});
 $("#lgal").addEventListener("click",e=>{const im=e.target.closest(".gi img");if(im){$("#lbi").src=im.src;$("#lb").classList.add("on")}});
 $("#llang").onclick=()=>{document.querySelector('#lang button[data-l="'+(L==="hi"?"en":"hi")+'"]').click();$("#llang").textContent=L==="hi"?"हिं":"EN";try{rec&&rec.abort()}catch(e){}};
+$("#lhp").onclick=()=>{hp=!hp;vad.pm=hp?1.6:2.4;$("#lhp").classList.toggle("on",hp);st(hp?"hpon":"hpoff");if(!hp&&speaking)stopRec()};
 $("#liveBtn").onclick=startLive;$("#lend").onclick=endLive;
-$("#orb").onclick=()=>{interrupt();muted=false;errs=0;$("#lmute").classList.remove("off");st("li");listen()};
+$("#orb").onclick=()=>{interrupt();quietUntil=0;muted=false;errs=0;$("#lmute").classList.remove("off");st("li");listen()};
 $("#lmute").onclick=()=>{muted=!muted;$("#lmute").classList.toggle("off",muted);if(muted){try{rec&&rec.abort()}catch(e){}st("mu")}else{errs=0;listen()}};
 $("#lg").src=IMG.icon;
 $("#main").addEventListener("click",e=>{const im=e.target.closest(".gi img");if(im){$("#lbi").src=im.src;$("#lb").classList.add("on")}});
